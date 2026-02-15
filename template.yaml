@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Visa Bulletin Scraper - scrapes travel.state.gov and sends email notifications
+
+Parameters:
+  SmtpUsername:
+    Type: String
+    Description: Gmail address for sending notifications
+  SmtpPassword:
+    Type: String
+    Description: Gmail App Password
+    NoEcho: true
+  EmailTo:
+    Type: String
+    Description: Recipient email address (defaults to SmtpUsername if empty)
+    Default: ''
+  TargetBulletin:
+    Type: String
+    Description: Bulletin key to watch for (e.g. March2026)
+    Default: July2024
+  ScheduleExpression:
+    Type: String
+    Description: How often to run the scraper (cron or rate expression)
+    Default: rate(1 day)
+
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: nodejs18.x
+    MemorySize: 256
+
+Resources:
+  BulletinsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-bulletins'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: key
+          KeyType: HASH
+
+  ScraperFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: index.handler
+      CodeUri: .
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BulletinsTable
+          SMTP_USERNAME: !Ref SmtpUsername
+          SMTP_PASSWORD: !Ref SmtpPassword
+          EMAIL_TO: !Ref EmailTo
+          TARGET_BULLETIN: !Ref TargetBulletin
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BulletinsTable
+      Events:
+        Schedule:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref ScheduleExpression
+            Enabled: true
+        HttpApi:
+          Type: HttpApi
+          Properties:
+            Path: /
+            Method: GET
+
+Outputs:
+  ApiUrl:
+    Description: URL to trigger the scraper manually
+    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/'
+  FunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt ScraperFunction.Arn
+  TableName:
+    Description: DynamoDB table name
+    Value: !Ref BulletinsTable

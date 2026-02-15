@@ -1,23 +1,22 @@
 {
-  "name": "service",
-  "version": "1.0.0",
-  "description": "scraper",
+  "name": "visa-bulletin-scraper",
+  "version": "2.0.0",
+  "description": "AWS Lambda scraper for US visa bulletin notifications",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "deploy": "sam build && sam deploy --guided",
+    "invoke-local": "sam build && sam local invoke ScraperFunction"
   },
   "author": "ning",
   "license": "ISC",
   "dependencies": {
-    "@cyclic.sh/dynamodb": "^0.0.35",
+    "@aws-sdk/client-dynamodb": "^3.x",
+    "@aws-sdk/lib-dynamodb": "^3.x",
     "axios": "^1.4.0",
     "cheerio": "^1.0.0-rc.12",
-    "express": "^4.18.2",
     "lodash": "^4.17.21",
     "nodemailer": "^6.9.5",
     "nodemailer-smtp-transport": "^2.7.4"
-  },
-  "devDependencies": {
-    "nodemon": "^3.0.1"
   }
 }

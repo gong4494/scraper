@@ -1,17 +1,16 @@
-const express = require('express');
 const axios = require('axios');
 const cheerio = require('cheerio');
 const _ = require('lodash');
 const nodemailer = require('nodemailer');
 const smtp = require('nodemailer-smtp-transport');
+const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+const { DynamoDBDocumentClient, PutCommand, ScanCommand } = require('@aws-sdk/lib-dynamodb');
 
-const CyclicDB = require('@cyclic.sh/dynamodb')
-const db = CyclicDB(process.env.CYCLIC_DB_NAME || 'tame-mite-houndstoothCyclicDB')
-const app = express()
-const port = process.env.PORT || 3000
+const ddbClient = new DynamoDBClient({});
+const docClient = DynamoDBDocumentClient.from(ddbClient);
+const TABLE_NAME = process.env.TABLE_NAME || 'visa-bulletins';
 
-app.get('/', async (req, res) => {
-
+exports.handler = async (event) => {
     const webContent = await getBulletins();
     const $ = cheerio.load(webContent);
 
@@ -23,44 +22,49 @@ app.get('/', async (req, res) => {
             }
         })
         .toArray();
+
     await save(bulletins);
     const result = await getAll();
-    console.log(`result: ${JSON.stringify(result, null, 2)}`)
+    console.log(`result: ${JSON.stringify(result, null, 2)}`);
+
     const targetKey = process.env.TARGET_BULLETIN || 'July2024';
     const target = _.find(result, { key: targetKey });
 
     if (target) {
         await send(`${targetKey} is available ${JSON.stringify(target, null, 2)}`);
     }
-    res.send(result)
-});
+
+    return {
+        statusCode: 200,
+        body: JSON.stringify(result, null, 2)
+    };
+};
 
 const save = async (list) => {
-    const bulletins = db.collection('bulletins')
     await Promise.all(list.map((bulletin) => {
-        return bulletins.set(bulletin.text, {
-            link: bulletin.link
-        })
-    }))
-}
+        return docClient.send(new PutCommand({
+            TableName: TABLE_NAME,
+            Item: {
+                key: bulletin.text,
+                link: bulletin.link
+            }
+        }));
+    }));
+};
 
 const getAll = async () => {
-    const items = await db.collection('bulletins').list()
-    console.log("in get", JSON.stringify(items, null, 2))
-    const itemDetails = []
-    for (const item of items.results) {
-        const detail = await db.collection('bulletins').get(item.key)
-        itemDetails.push(detail)
-    }
-    return itemDetails
-}
+    const result = await docClient.send(new ScanCommand({
+        TableName: TABLE_NAME
+    }));
+    return result.Items || [];
+};
 
 const send = async (message) => {
-    const username = process.env.SMTP_USERNAME
-    const password = process.env.SMTP_PASSWORD
-    const recipient = process.env.EMAIL_TO || username
+    const username = process.env.SMTP_USERNAME;
+    const password = process.env.SMTP_PASSWORD;
+    const recipient = process.env.EMAIL_TO || username;
     if (!username || !password) {
-        throw new Error('SMTP_USERNAME and SMTP_PASSWORD must be set')
+        throw new Error('SMTP_USERNAME and SMTP_PASSWORD must be set');
     }
 
     const transporter = nodemailer.createTransport(smtp({
@@ -81,13 +85,9 @@ const send = async (message) => {
     };
 
     await transporter.sendMail(mailOptions);
-}
-
+};
 
 const getBulletins = async () => {
     const { data } = await axios.get('https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html');
     return data;
-}
-app.listen(port, () => {
-    console.log(`Example app listening on port ${port}`)
-})
+};
