@@ -6,9 +6,9 @@ const nodemailer = require('nodemailer');
 const smtp = require('nodemailer-smtp-transport');
 
 const CyclicDB = require('@cyclic.sh/dynamodb')
-const db = CyclicDB('tame-mite-houndstoothCyclicDB')
+const db = CyclicDB(process.env.CYCLIC_DB_NAME || 'tame-mite-houndstoothCyclicDB')
 const app = express()
-const port = 3000
+const port = process.env.PORT || 3000
 
 app.get('/', async (req, res) => {
 
@@ -26,29 +26,29 @@ app.get('/', async (req, res) => {
     await save(bulletins);
     const result = await getAll();
     console.log(`result: ${JSON.stringify(result, null, 2)}`)
-    const target = _.find(result, { key: 'July2024' });
-    // const target = _.find(result, { key: 'ComingSoon' });
+    const targetKey = process.env.TARGET_BULLETIN || 'July2024';
+    const target = _.find(result, { key: targetKey });
 
     if (target) {
-        await send(`July 2024 is available ${JSON.stringify(target, null, 2)}`);
+        await send(`${targetKey} is available ${JSON.stringify(target, null, 2)}`);
     }
     res.send(result)
 });
 
 const save = async (list) => {
-    let bulletins = db.collection('bulletins')
-    list.map(async (bulletin) => {
-        let current = await bulletins.set(bulletin.text, {
+    const bulletins = db.collection('bulletins')
+    await Promise.all(list.map((bulletin) => {
+        return bulletins.set(bulletin.text, {
             link: bulletin.link
         })
-    })
+    }))
 }
 
 const getAll = async () => {
     const items = await db.collection('bulletins').list()
     console.log("in get", JSON.stringify(items, null, 2))
     const itemDetails = []
-    for (item of items.results) {
+    for (const item of items.results) {
         const detail = await db.collection('bulletins').get(item.key)
         itemDetails.push(detail)
     }
@@ -56,12 +56,12 @@ const getAll = async () => {
 }
 
 const send = async (message) => {
-    const username = 'dangonggm@gmail.com'
-    const password = 'ypkhxuenrgaoyyij'
+    const username = process.env.SMTP_USERNAME
+    const password = process.env.SMTP_PASSWORD
+    const recipient = process.env.EMAIL_TO || username
     if (!username || !password) {
         throw new Error('SMTP_USERNAME and SMTP_PASSWORD must be set')
     }
-
 
     const transporter = nodemailer.createTransport(smtp({
         service: 'gmail',
@@ -71,30 +71,22 @@ const send = async (message) => {
         }
     }));
 
-    const text = `Just saying hello. \n` + message + '\n\n- Your friend, ${username}\n';
+    const text = `Just saying hello. \n` + message + `\n\n- Your friend, ${username}\n`;
 
-    var mailOptions = {
+    const mailOptions = {
         from: username,
-        to: 'dangonggm@gmail.com',
-        // bcc: '<bcc email addres>',
-        subject: 'starter-nodemailer',
+        to: recipient,
+        subject: 'Visa Bulletin Notification',
         text
     };
 
-    const sendRes = await transporter.sendMail(mailOptions);
+    await transporter.sendMail(mailOptions);
 }
 
 
-const getBulletins = () => {
-    return new Promise((resolve, reject) => {
-        axios.get('https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html')
-            .then(function ({ data }) {
-                resolve(data);
-            })
-            .catch(function (error) {
-                resolve();
-            });
-    });
+const getBulletins = async () => {
+    const { data } = await axios.get('https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html');
+    return data;
 }
 app.listen(port, () => {
     console.log(`Example app listening on port ${port}`)
